@@ -60,7 +60,7 @@ from pretraining.supervised import (
 # the stage-1 building blocks, shared unchanged
 from pretraining.train import (
     OverlappedGradSync, add_loss, average_gradients, broadcast_module, centroid_delta,
-    centroid_delta_pbc, cosine_lr, ema_update, gather_representations, linear_schedule,
+    centroid_delta_pbc, cosine_lr, ema_update, freeze_unused_norm, gather_representations, linear_schedule,
     move_batch, mse_loss_irreps, online_output_std, setup_distributed,
 )
 
@@ -409,6 +409,9 @@ def train(cfg: DictConfig):
         param_groups.append({"name": "uw", "params": list(uw.parameters()), "no_decay": True})
     params = [p for g in param_groups for p in g["params"]]
     optimizer = torch.optim.AdamW(param_groups, lr=cfg.optim.lr, weight_decay=cfg.optim.weight_decay_start)
+
+    # Supervised training uses the final norm; JEPA-only runs may freeze it.
+    freeze_unused_norm(online, cfg.optim, supervised=use_sup)
 
     # gradient synchronization across ranks. Overlapped (default) hides the
     # all-reduce behind the backward pass; the blocking fallback is one coalesced

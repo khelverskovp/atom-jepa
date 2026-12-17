@@ -179,6 +179,13 @@ def broadcast_module(module, src=0):
             t.copy_(tmp)
 
 
+def freeze_unused_norm(encoder, optim, *, supervised=False):
+    """Freeze the final context norm only when no active loss trains it."""
+    # JEPA's predictor consumes pre-norm states; VICReg and supervision do not.
+    if not supervised and optim.vicreg_var_weight <= 0 and optim.vicreg_cov_weight <= 0:
+        encoder.body.norm.requires_grad_(False)
+
+
 @torch.no_grad()
 def average_gradients(params, world_size):
     """Average gradients across ranks in one coalesced, BLOCKING all-reduce.
@@ -510,6 +517,9 @@ def train(cfg: DictConfig):
 
     params = list(online.parameters()) + list(predictor.parameters())
     optimizer = torch.optim.AdamW(params, lr=cfg.optim.lr, weight_decay=cfg.optim.weight_decay_start)
+
+    # Keep optimizer groups intact for resume, but exclude the norm from grad sync.
+    freeze_unused_norm(online, cfg.optim)
 
     # gradient synchronization across ranks. Overlapped (default) hides the
     # all-reduce behind the backward pass; the blocking fallback is one coalesced
